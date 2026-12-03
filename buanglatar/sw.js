@@ -1,7 +1,7 @@
 // Buang Latar service worker: app shell precache + cache-first for everything else.
-const SHELL = 'buanglatar-shell-v2';
-const MODELS = 'buanglatar-models-v1';
-const FILES = ['./', 'index.html', 'lib/bg.js', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png', 'assets/resources.json'];
+const SHELL = 'buanglatar-shell-v3';
+const MODELS = 'buanglatar-models-v2';
+const FILES = ['./', 'index.html', 'lib/engine.js', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png', 'assets/resources.json'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(SHELL).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));

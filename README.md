@@ -70,9 +70,10 @@ Remove the background from a photo, like Canva's background remover, but it runs
 - Removes the background automatically, then lets you swap in a colour, a blurred copy of the original, or another photo
 - **Erase** and **Restore** brushes to fix edges, with undo and zoom
 - Before and after slider, and **Download PNG** with an option to crop to the subject
-- Works offline: the first visit saves the AI model (about 57 MB) on your device. **HD edges** downloads 88 MB more the first time you choose it
+- Works offline: the first visit saves the AI model (about 57 MB) on your device
+- If a photo is cut wrongly, try **Model → Alternative**: the two models make different mistakes (44 MB more, downloaded once)
 
-Built with [@imgly/background-removal](https://github.com/imgly/background-removal-js) (AGPL-3.0) and ONNX Runtime Web.
+Uses the [BRIA RMBG-1.4](https://huggingface.co/briaai/RMBG-1.4) model (Creative Commons BY-NC 4.0, non-commercial use only), the IS-Net model from [@imgly/background-removal-data](https://www.npmjs.com/package/@imgly/background-removal-data) as the alternative, and [ONNX Runtime Web](https://onnxruntime.ai/) (MIT).
 
 ## Add to your Home Screen
 

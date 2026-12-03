@@ -144,7 +144,7 @@
         <button class="btn on" data-t="bg">Background</button>
         <button class="btn" data-t="refine">Erase / Restore</button>
         <button class="btn" data-t="compare">Compare</button>
-        <button class="btn" data-t="more">Quality</button>
+        <button class="btn" data-t="more">Model</button>
       </div>
 
       <div class="sect on" data-s="bg">
@@ -184,10 +184,10 @@
 
       <div class="sect" data-s="more">
         <div class="row">
-          <button class="btn on" data-q="isnet_quint8">Standard</button>
-          <button class="btn" data-q="isnet_fp16">HD edges</button>
+          <button class="btn on" data-q="rmbg">Main model</button>
+          <button class="btn" data-q="isnet">Alternative</button>
         </div>
-        <div class="muted" id="qNote">Standard is fast and works offline right away. HD gives cleaner hair and edges but is slower and needs a one-time 88 MB download, after which it also works offline.</div>
+        <div class="muted" id="qNote">Main model gives the best result for most photos. If it cuts something wrongly, try Alternative: the two models make different mistakes. Alternative needs a one-time 44 MB download, then also works offline.</div>
         <div class="row"><label><input type="checkbox" id="trim"> Crop to subject when saving</label></div>
       </div>
 
@@ -202,16 +202,17 @@
 <div id="toast"></div>
 
 <script type="module">
-import { segmentForeground } from './lib/bg.js';
+import { init as initEngine, segment, listFiles } from './lib/engine.js';
 
 const $ = s => document.querySelector(s);
 const ASSETS = new URL('assets/', location.href).href;
-const CACHE = 'buanglatar-models-v1';
+const CACHE = 'buanglatar-models-v2';
 const MAX_SIDE = 4096;
+initEngine(ASSETS);
 
 const state = {
   name: 'image', img: null, W: 0, H: 0,
-  model: localStorage.getItem('bl-model') || 'isnet_quint8',
+  model: ({ rmbg: 1, isnet: 1 })[localStorage.getItem('bl-model2')] ? localStorage.getItem('bl-model2') : 'rmbg',
   bg: { type: 'none', color: '#ffffff', blur: 18, image: null },
   tool: 'erase', tab: 'bg', split: 0.5, zoom: 1, brush: 30,
   undo: [], busy: false,
@@ -235,21 +236,9 @@ function busy(on, msg = 'Working…', pct = null) {
 const fmtMB = b => (b / 1048576).toFixed(0) + ' MB';
 
 // ---------- Offline caching of model files ----------
-let resources = null;
-async function getResources() {
-  if (!resources) resources = await (await fetch(ASSETS + 'resources.json')).json();
-  return resources;
-}
-function filesFor(res, model) {
-  const keys = [`/models/${model}`, '/onnxruntime-web/ort-wasm-simd-threaded.wasm', '/onnxruntime-web/ort-wasm-simd-threaded.mjs'];
-  const out = [];
-  for (const k of keys) for (const c of res[k].chunks) out.push({ url: ASSETS + c.name, size: c.offsets[1] - c.offsets[0] });
-  return out;
-}
 async function ensureCached(model, onProgress) {
   if (!('caches' in window)) return true;
-  const res = await getResources();
-  const files = filesFor(res, model);
+  const files = await listFiles(model);
   const cache = await caches.open(CACHE);
   const total = files.reduce((a, f) => a + f.size, 0);
   let done = 0; const missing = [];
@@ -272,17 +261,17 @@ async function ensureCached(model, onProgress) {
 }
 async function isCached(model) {
   if (!('caches' in window)) return false;
-  const res = await getResources(); const cache = await caches.open(CACHE);
-  for (const f of filesFor(res, model)) if (!(await cache.match(f.url))) return false;
+  const cache = await caches.open(CACHE);
+  for (const f of await listFiles(model)) if (!(await cache.match(f.url))) return false;
   return true;
 }
 async function prepareOffline() {
   try {
-    if (await isCached('isnet_quint8')) { setNet('ready', 'Works offline'); return; }
+    if (await isCached('rmbg')) { setNet('ready', 'Works offline'); return; }
     if (!navigator.onLine) { setNet('', 'Offline – connect once to set up'); return; }
     setNet('dl', 'Setting up offline…');
     $('#dlbox').style.display = 'block';
-    await ensureCached('isnet_quint8', (d, t) => {
+    await ensureCached('rmbg', (d, t) => {
       $('#dlMsg').textContent = `Saving AI model for offline use… ${fmtMB(d)} / ${fmtMB(t)}`;
       $('#dlBar').style.width = (d / t * 100) + '%';
     });
@@ -325,24 +314,17 @@ async function runModel() {
     const model = state.model;
     if (!(await isCached(model))) {
       if (!navigator.onLine) {
-        toast(model === 'isnet_fp16' ? 'HD needs internet once. Using Standard.' : 'Connect to the internet once to set up.');
-        if (model === 'isnet_fp16') { setModel('isnet_quint8'); return runModel(); }
+        toast(model === 'isnet' ? 'Alternative model needs internet once. Using Main.' : 'Connect to the internet once to set up.');
+        if (model === 'isnet') { setModel('rmbg'); return runModel(); }
         return;
       }
-      busy(true, model === 'isnet_fp16' ? 'Downloading HD model (one time)…' : 'Downloading model (one time)…', 0);
+      busy(true, model === 'isnet' ? 'Downloading alternative model (one time)…' : 'Downloading model (one time)…', 0);
       await ensureCached(model, (d, t) => busy(true, `Downloading model (one time)… ${fmtMB(d)} / ${fmtMB(t)}`, d / t));
-      if (model === 'isnet_quint8') setNet('ready', 'Works offline');
+      if (model === 'rmbg') setNet('ready', 'Works offline');
     }
     busy(true, 'Removing background…');
     await new Promise(r => setTimeout(r, 30));
-    const data = octx.getImageData(0, 0, W, H).data;
-    const input = new Blob([data], { type: `image/x-rgba8;width=${W};height=${H}` });
-    const out = await segmentForeground(input, {
-      publicPath: ASSETS, model, device: 'cpu',
-      output: { format: 'image/x-rgba8' },
-    });
-    const buf = new Uint8ClampedArray(await out.arrayBuffer());
-    mctx.putImageData(new ImageData(buf, W, H), 0, 0);
+    await segment(orig, W, H, mctx, model);
     state.undo = []; $('#undoBtn').disabled = true;
     rebuildSubject(); render();
   } catch (e) {
@@ -512,7 +494,7 @@ $('#bgFile').onchange = async e => {
   setBgUI(null); render();
 };
 function setModel(m) {
-  state.model = m; localStorage.setItem('bl-model', m);
+  state.model = m; localStorage.setItem('bl-model2', m);
   document.querySelectorAll('[data-q]').forEach(x => x.classList.toggle('on', x.dataset.q === m));
 }
 setModel(state.model);

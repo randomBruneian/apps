@@ -61,6 +61,19 @@ A wedding planner for Brunei Malay weddings, in Bahasa Melayu or English.
 
 Customs differ by district and family, so add or remove preparations to match your own adat.
 
+## Buang Latar
+
+Remove the background from a photo, like Canva's background remover, but it runs on your own phone. Photos are never uploaded.
+
+**Open:** https://randombruneian.github.io/apps/buanglatar/
+
+- Removes the background automatically, then lets you swap in a colour, a blurred copy of the original, or another photo
+- **Erase** and **Restore** brushes to fix edges, with undo and zoom
+- Before and after slider, and **Download PNG** with an option to crop to the subject
+- Works offline: the first visit saves the AI model (about 57 MB) on your device. **HD edges** downloads 88 MB more the first time you choose it
+
+Built with [@imgly/background-removal](https://github.com/imgly/background-removal-js) (AGPL-3.0) and ONNX Runtime Web.
+
 ## Add to your Home Screen
 
 **iPhone:** open the link in Safari, tap Share, then tap **Add to Home Screen**.

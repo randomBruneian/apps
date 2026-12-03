@@ -1,0 +1,573 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Buang Latar — Remove Background</title>
+<meta name="theme-color" content="#0f1115">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<style>
+  :root{
+    --bg:#0f1115; --panel:#171a21; --line:#262a33; --text:#e9ecf1; --mute:#8b93a3;
+    --accent:#7c5cff; --accent2:#9d86ff; --ok:#3ecf8e; --warn:#f5b84b; --bad:#ff6b6b;
+    --r:14px;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--text);
+    font:15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  body{display:flex;flex-direction:column;min-height:100dvh;padding-bottom:env(safe-area-inset-bottom)}
+  header{display:flex;align-items:center;gap:10px;padding:calc(10px + env(safe-area-inset-top)) 16px 10px;border-bottom:1px solid var(--line)}
+  header h1{font-size:17px;margin:0;font-weight:650;letter-spacing:.2px}
+  header h1 small{color:var(--mute);font-weight:400;margin-left:6px;font-size:13px}
+  .logo{width:28px;height:28px;flex:none}
+  #net{margin-left:auto;font-size:12px;color:var(--mute);display:flex;align-items:center;gap:6px;white-space:nowrap}
+  #net i{width:8px;height:8px;border-radius:50%;background:var(--mute);display:inline-block}
+  #net.ready i{background:var(--ok)} #net.dl i{background:var(--warn)}
+  main{flex:1;display:flex;flex-direction:column;min-height:0}
+  button,select,input{font:inherit;color:inherit}
+  .btn{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:9px 14px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;justify-content:center}
+  .btn:active{transform:scale(.97)}
+  .btn.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+  .btn.on{border-color:var(--accent2);background:#241f3d;color:#fff}
+  .btn:disabled{opacity:.45;pointer-events:none}
+
+  /* Empty state */
+  #drop{flex:1;display:flex;align-items:center;justify-content:center;padding:24px}
+  .dropcard{width:min(520px,100%);border:2px dashed var(--line);border-radius:22px;padding:36px 22px;text-align:center;transition:.15s}
+  .dropcard.hover{border-color:var(--accent);background:#17142a}
+  .dropcard h2{margin:12px 0 4px;font-size:20px}
+  .dropcard p{color:var(--mute);margin:0 0 18px}
+  .dropcard .hint{font-size:12.5px;margin-top:16px}
+  #dlbox{margin-top:18px;font-size:13px;color:var(--mute);display:none}
+  .bar{height:6px;background:var(--line);border-radius:6px;overflow:hidden;margin-top:6px}
+  .bar b{display:block;height:100%;width:0;background:var(--accent);transition:width .2s}
+
+  /* Editor */
+  #editor{flex:1;display:none;flex-direction:column;min-height:0}
+  #stageWrap{flex:1;position:relative;overflow:auto;min-height:240px;background:#0b0d10}
+  #stage{position:relative;margin:auto;touch-action:none}
+  #stageWrap.pan #stage{touch-action:auto}
+  #view{display:block;width:100%;height:100%;border-radius:6px}
+  .checker{background-color:#fff;background-image:linear-gradient(45deg,#d9dde3 25%,transparent 25%),linear-gradient(-45deg,#d9dde3 25%,transparent 25%),linear-gradient(45deg,transparent 75%,#d9dde3 75%),linear-gradient(-45deg,transparent 75%,#d9dde3 75%);background-size:20px 20px;background-position:0 0,0 10px,10px -10px,-10px 0}
+  #cursor{position:absolute;border:1.5px solid #fff;border-radius:50%;pointer-events:none;box-shadow:0 0 0 1px #0008;display:none;transform:translate(-50%,-50%)}
+  #split{position:absolute;top:0;bottom:0;width:2px;background:#fff;box-shadow:0 0 0 1px #0006;display:none;pointer-events:none}
+  #split::after{content:"⇆";position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);background:#fff;color:#111;border-radius:50%;width:30px;height:30px;display:grid;place-items:center;font-size:15px;font-weight:700}
+  .tag{position:absolute;top:8px;font-size:11px;background:#000a;padding:3px 7px;border-radius:6px;display:none;pointer-events:none}
+  #busy{position:absolute;inset:0;display:none;align-items:center;justify-content:center;background:#0b0d10cc;z-index:5;flex-direction:column;gap:10px;text-align:center;padding:20px}
+  .spin{width:38px;height:38px;border:3px solid var(--line);border-top-color:var(--accent);border-radius:50%;animation:s 0.9s linear infinite}
+  @keyframes s{to{transform:rotate(360deg)}}
+  #busyMsg{color:var(--mute);font-size:13.5px;max-width:300px}
+  #busy .bar{width:220px}
+
+  .panel{border-top:1px solid var(--line);background:var(--panel);padding:10px 12px 12px;display:flex;flex-direction:column;gap:10px}
+  .tabs{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none}
+  .tabs::-webkit-scrollbar{display:none}
+  .tabs .btn{flex:none;padding:7px 12px;font-size:14px}
+  .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .row label{font-size:13px;color:var(--mute)}
+  .sw{width:34px;height:34px;border-radius:50%;border:2px solid var(--line);cursor:pointer;flex:none;padding:0}
+  .sw.on{border-color:#fff;box-shadow:0 0 0 2px var(--accent)}
+  .sw.trans{background:conic-gradient(#ccc 25%,#fff 0 50%,#ccc 0 75%,#fff 0) 0 0/12px 12px}
+  input[type=range]{accent-color:var(--accent);flex:1;min-width:110px}
+  input[type=color]{width:34px;height:34px;border:none;border-radius:50%;padding:0;background:none;cursor:pointer}
+  .sect{display:none;flex-direction:column;gap:10px}
+  .sect.on{display:flex}
+  .actions{display:flex;gap:8px}
+  .actions .btn{flex:1}
+  .muted{color:var(--mute);font-size:12.5px}
+  .vh{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;pointer-events:none}
+  #status{display:none;margin-top:14px;font-size:13px;color:var(--warn)}
+  #toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom));transform:translateX(-50%) translateY(30px);background:#222632;border:1px solid var(--line);padding:9px 14px;border-radius:10px;opacity:0;transition:.25s;pointer-events:none;z-index:20;font-size:14px;max-width:90vw}
+  #toast.show{opacity:1;transform:translateX(-50%)}
+  @media (min-width:900px){
+    #editor{flex-direction:row}
+    .panel{width:340px;border-top:none;border-left:1px solid var(--line);overflow:auto}
+    .tabs{flex-wrap:wrap}
+  }
+</style>
+</head>
+<body>
+<header>
+  <svg class="logo" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#7c5cff"/><path d="M14 14h12v12H14zM38 38h12v12H38z" fill="#fff" opacity=".35"/><circle cx="32" cy="27" r="9" fill="#fff"/><path d="M16 52c2-10 8.5-15 16-15s14 5 16 15z" fill="#fff"/></svg>
+  <h1>Buang Latar<small>Remove background</small></h1>
+  <div id="net" class="dl"><i></i><span>Loading app…</span></div>
+</header>
+
+<script>
+// Runs immediately, before the big model data loads: shows errors and remembers a photo picked early.
+(function(){
+  function show(msg){ var s=document.getElementById('status'); if(s){ s.style.display='block'; s.textContent=msg; } }
+  window.__blShow = show;
+  window.addEventListener('error', function(e){ show('Error: ' + (e.message || e)); });
+  window.addEventListener('unhandledrejection', function(e){ show('Error: ' + ((e.reason && e.reason.message) || e.reason)); });
+  document.addEventListener('change', function(e){
+    if (e.target && e.target.id === 'file' && !window.__blReady && e.target.files && e.target.files[0]) {
+      window.__blPending = e.target.files[0];
+      show('Got your photo. Still loading the app, one moment…');
+    }
+  }, true);
+})();
+</script>
+<main>
+  <section id="drop">
+    <div class="dropcard" id="dropcard">
+      <svg width="56" height="56" viewBox="0 0 24 24" fill="none" stroke="#9d86ff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21"/></svg>
+      <h2>Drop a photo here</h2>
+      <p>The background is removed on your device. Nothing is uploaded.</p>
+      <label class="btn primary" id="pickBtn" for="file">Choose photo</label>
+      <input type="file" id="file" accept="image/*" class="vh">
+      <div id="status"></div>
+      <noscript><div style="color:#f5b84b;margin-top:14px">This viewer has JavaScript turned off. Open the file in Chrome instead.</div></noscript>
+      <div class="hint muted">You can also paste an image (Ctrl/⌘ + V)</div>
+      <div id="dlbox"><span id="dlMsg">Getting ready for offline use…</span><div class="bar"><b id="dlBar"></b></div></div>
+    </div>
+  </section>
+
+  <section id="editor">
+    <div id="stageWrap">
+      <div id="stage" class="checker">
+        <canvas id="view"></canvas>
+        <div id="split"></div>
+        <span class="tag" id="tagL" style="left:8px">Before</span>
+        <span class="tag" id="tagR" style="right:8px">After</span>
+        <div id="cursor"></div>
+      </div>
+      <div id="busy"><div class="spin"></div><div id="busyMsg">Working…</div><div class="bar" id="busyBarWrap" style="display:none"><b id="busyBar"></b></div></div>
+    </div>
+
+    <div class="panel">
+      <div class="tabs" id="tabs">
+        <button class="btn on" data-t="bg">Background</button>
+        <button class="btn" data-t="refine">Erase / Restore</button>
+        <button class="btn" data-t="compare">Compare</button>
+        <button class="btn" data-t="more">Quality</button>
+      </div>
+
+      <div class="sect on" data-s="bg">
+        <div class="row" id="swatches">
+          <button class="sw trans on" data-c="none" title="Transparent"></button>
+          <button class="sw" data-c="#ffffff" style="background:#fff"></button>
+          <button class="sw" data-c="#000000" style="background:#000"></button>
+          <button class="sw" data-c="#e53935" style="background:#e53935"></button>
+          <button class="sw" data-c="#1e88e5" style="background:#1e88e5"></button>
+          <button class="sw" data-c="#43a047" style="background:#43a047"></button>
+          <button class="sw" data-c="#fdd835" style="background:#fdd835"></button>
+          <input type="color" id="customColor" value="#7c5cff" title="Pick a colour">
+        </div>
+        <div class="row">
+          <button class="btn" id="blurBtn">Blur original</button>
+          <button class="btn" id="bgImgBtn">Use photo as background</button>
+          <input type="file" id="bgFile" accept="image/*" class="vh">
+        </div>
+        <div class="row" id="blurRow" style="display:none"><label>Blur</label><input type="range" id="blurAmt" min="2" max="60" value="18"></div>
+      </div>
+
+      <div class="sect" data-s="refine">
+        <div class="row">
+          <button class="btn on" data-tool="erase">Erase</button>
+          <button class="btn" data-tool="restore">Restore</button>
+          <button class="btn" data-tool="pan">Move</button>
+          <button class="btn" id="undoBtn" disabled>Undo</button>
+        </div>
+        <div class="row"><label>Brush</label><input type="range" id="brush" min="4" max="120" value="30"></div>
+        <div class="row"><label>Zoom</label><input type="range" id="zoom" min="1" max="5" step="0.25" value="1"></div>
+        <div class="muted">Drag on the photo. Restore brings back parts of the original. Use Move to scroll when zoomed in.</div>
+      </div>
+
+      <div class="sect" data-s="compare">
+        <div class="muted">Drag on the photo to slide between before and after.</div>
+      </div>
+
+      <div class="sect" data-s="more">
+        <div class="row">
+          <button class="btn on" data-q="isnet_quint8">Standard</button>
+          <button class="btn" data-q="isnet_fp16">HD edges</button>
+        </div>
+        <div class="muted" id="qNote">Standard is fast and works offline right away. HD gives cleaner hair and edges but is slower and needs a one-time 88 MB download, after which it also works offline.</div>
+        <div class="row"><label><input type="checkbox" id="trim"> Crop to subject when saving</label></div>
+      </div>
+
+      <div class="actions">
+        <label class="btn" id="newBtn" for="file">New photo</label>
+        <button class="btn" id="shareBtn" style="display:none">Share</button>
+        <button class="btn primary" id="saveBtn">Download PNG</button>
+      </div>
+    </div>
+  </section>
+</main>
+<div id="toast"></div>
+
+<script type="module">
+import { segmentForeground } from './lib/bg.js';
+
+const $ = s => document.querySelector(s);
+const ASSETS = new URL('assets/', location.href).href;
+const CACHE = 'buanglatar-models-v1';
+const MAX_SIDE = 4096;
+
+const state = {
+  name: 'image', img: null, W: 0, H: 0,
+  model: localStorage.getItem('bl-model') || 'isnet_quint8',
+  bg: { type: 'none', color: '#ffffff', blur: 18, image: null },
+  tool: 'erase', tab: 'bg', split: 0.5, zoom: 1, brush: 30,
+  undo: [], busy: false,
+};
+
+// canvases
+const view = $('#view'), vctx = view.getContext('2d');
+const orig = document.createElement('canvas'), octx = orig.getContext('2d', { willReadFrequently: true });
+const mask = document.createElement('canvas'), mctx = mask.getContext('2d', { willReadFrequently: true });
+const subj = document.createElement('canvas'), sctx = subj.getContext('2d');
+let blurCache = null;
+
+// ---------- UI helpers ----------
+function toast(msg, ms = 2600) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), ms); }
+function setNet(cls, text) { const n = $('#net'); n.className = cls; n.querySelector('span').textContent = text; }
+function busy(on, msg = 'Working…', pct = null) {
+  state.busy = on; $('#busy').style.display = on ? 'flex' : 'none'; $('#busyMsg').textContent = msg;
+  $('#busyBarWrap').style.display = pct == null ? 'none' : 'block';
+  if (pct != null) $('#busyBar').style.width = (pct * 100).toFixed(0) + '%';
+}
+const fmtMB = b => (b / 1048576).toFixed(0) + ' MB';
+
+// ---------- Offline caching of model files ----------
+let resources = null;
+async function getResources() {
+  if (!resources) resources = await (await fetch(ASSETS + 'resources.json')).json();
+  return resources;
+}
+function filesFor(res, model) {
+  const keys = [`/models/${model}`, '/onnxruntime-web/ort-wasm-simd-threaded.wasm', '/onnxruntime-web/ort-wasm-simd-threaded.mjs'];
+  const out = [];
+  for (const k of keys) for (const c of res[k].chunks) out.push({ url: ASSETS + c.name, size: c.offsets[1] - c.offsets[0] });
+  return out;
+}
+async function ensureCached(model, onProgress) {
+  if (!('caches' in window)) return true;
+  const res = await getResources();
+  const files = filesFor(res, model);
+  const cache = await caches.open(CACHE);
+  const total = files.reduce((a, f) => a + f.size, 0);
+  let done = 0; const missing = [];
+  for (const f of files) { (await cache.match(f.url)) ? (done += f.size) : missing.push(f); }
+  if (!missing.length) return true;
+  if (!navigator.onLine) return false;
+  onProgress?.(done, total);
+  let i = 0;
+  const worker = async () => {
+    while (i < missing.length) {
+      const f = missing[i++];
+      const r = await fetch(f.url, { cache: 'no-store' });
+      if (!r.ok) throw new Error('Download failed');
+      await cache.put(f.url, r);
+      done += f.size; onProgress?.(done, total);
+    }
+  };
+  await Promise.all([worker(), worker(), worker()]);
+  return true;
+}
+async function isCached(model) {
+  if (!('caches' in window)) return false;
+  const res = await getResources(); const cache = await caches.open(CACHE);
+  for (const f of filesFor(res, model)) if (!(await cache.match(f.url))) return false;
+  return true;
+}
+async function prepareOffline() {
+  try {
+    if (await isCached('isnet_quint8')) { setNet('ready', 'Works offline'); return; }
+    if (!navigator.onLine) { setNet('', 'Offline – connect once to set up'); return; }
+    setNet('dl', 'Setting up offline…');
+    $('#dlbox').style.display = 'block';
+    await ensureCached('isnet_quint8', (d, t) => {
+      $('#dlMsg').textContent = `Saving AI model for offline use… ${fmtMB(d)} / ${fmtMB(t)}`;
+      $('#dlBar').style.width = (d / t * 100) + '%';
+    });
+    $('#dlMsg').textContent = 'Ready. This app now works without internet.';
+    setNet('ready', 'Works offline');
+    setTimeout(() => $('#dlbox').style.display = 'none', 3500);
+  } catch (e) {
+    console.error(e); setNet('', 'Offline setup paused');
+    $('#dlMsg').textContent = 'Couldn’t finish saving the model. It will try again next time.';
+  }
+}
+
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(console.error);
+prepareOffline();
+addEventListener('online', prepareOffline);
+
+// ---------- Loading an image ----------
+async function loadFile(file) {
+  if (!file || !file.type.startsWith('image/')) { toast('Please choose an image file'); return; }
+  state.name = (file.name || 'image').replace(/\.[^.]+$/, '') || 'image';
+  let bmp;
+  try { bmp = await createImageBitmap(file, { imageOrientation: 'from-image' }); }
+  catch { bmp = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = URL.createObjectURL(file); }); }
+  let W = bmp.width, H = bmp.height;
+  const s = Math.min(1, MAX_SIDE / Math.max(W, H));
+  W = Math.round(W * s); H = Math.round(H * s);
+  for (const c of [orig, mask, subj, view]) { c.width = W; c.height = H; }
+  octx.drawImage(bmp, 0, 0, W, H);
+  state.W = W; state.H = H; state.undo = []; blurCache = null; $('#undoBtn').disabled = true;
+  $('#drop').style.display = 'none'; $('#editor').style.display = 'flex';
+  layout();
+  // show original while processing
+  vctx.clearRect(0, 0, W, H); vctx.drawImage(orig, 0, 0);
+  await runModel();
+}
+
+async function runModel() {
+  const { W, H } = state;
+  try {
+    const model = state.model;
+    if (!(await isCached(model))) {
+      if (!navigator.onLine) {
+        toast(model === 'isnet_fp16' ? 'HD needs internet once. Using Standard.' : 'Connect to the internet once to set up.');
+        if (model === 'isnet_fp16') { setModel('isnet_quint8'); return runModel(); }
+        return;
+      }
+      busy(true, model === 'isnet_fp16' ? 'Downloading HD model (one time)…' : 'Downloading model (one time)…', 0);
+      await ensureCached(model, (d, t) => busy(true, `Downloading model (one time)… ${fmtMB(d)} / ${fmtMB(t)}`, d / t));
+      if (model === 'isnet_quint8') setNet('ready', 'Works offline');
+    }
+    busy(true, 'Removing background…');
+    await new Promise(r => setTimeout(r, 30));
+    const data = octx.getImageData(0, 0, W, H).data;
+    const input = new Blob([data], { type: `image/x-rgba8;width=${W};height=${H}` });
+    const out = await segmentForeground(input, {
+      publicPath: ASSETS, model, device: 'cpu',
+      output: { format: 'image/x-rgba8' },
+    });
+    const buf = new Uint8ClampedArray(await out.arrayBuffer());
+    mctx.putImageData(new ImageData(buf, W, H), 0, 0);
+    state.undo = []; $('#undoBtn').disabled = true;
+    rebuildSubject(); render();
+  } catch (e) {
+    console.error(e);
+    toast('Something went wrong: ' + (e.message || e), 5000);
+  } finally { busy(false); }
+}
+
+// ---------- Rendering ----------
+function rebuildSubject() {
+  const { W, H } = state;
+  sctx.globalCompositeOperation = 'copy'; sctx.drawImage(orig, 0, 0);
+  sctx.globalCompositeOperation = 'destination-in'; sctx.drawImage(mask, 0, 0);
+  sctx.globalCompositeOperation = 'source-over';
+}
+function blurred() {
+  const amt = state.bg.blur;
+  if (blurCache && blurCache.amt === amt) return blurCache.c;
+  const { W, H } = state;
+  const c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d');
+  if ('filter' in x && CSS.supports('filter', 'blur(1px)')) {
+    x.filter = `blur(${amt * Math.max(W, H) / 1000}px)`;
+    // pad edges so blur doesn't fade to transparent
+    x.drawImage(orig, -W * .05, -H * .05, W * 1.1, H * 1.1);
+  }
+  if (x.filter === 'none' || !('filter' in x)) {
+    const f = Math.max(2, amt / 2), t = document.createElement('canvas');
+    t.width = Math.max(1, W / f); t.height = Math.max(1, H / f);
+    const tx = t.getContext('2d'); tx.imageSmoothingQuality = 'high'; tx.drawImage(orig, 0, 0, t.width, t.height);
+    x.imageSmoothingQuality = 'high'; x.drawImage(t, 0, 0, W, H);
+  }
+  blurCache = { amt, c }; return c;
+}
+function coverDraw(ctx, img, W, H) {
+  const s = Math.max(W / img.width, H / img.height), w = img.width * s, h = img.height * s;
+  ctx.drawImage(img, (W - w) / 2, (H - h) / 2, w, h);
+}
+function drawBackground(ctx, W, H) {
+  const b = state.bg;
+  if (b.type === 'color') { ctx.fillStyle = b.color; ctx.fillRect(0, 0, W, H); }
+  else if (b.type === 'blur') ctx.drawImage(blurred(), 0, 0);
+  else if (b.type === 'image' && b.image) coverDraw(ctx, b.image, W, H);
+}
+function render() {
+  const { W, H } = state; if (!W) return;
+  vctx.clearRect(0, 0, W, H);
+  drawBackground(vctx, W, H);
+  vctx.drawImage(subj, 0, 0);
+  const cmp = state.tab === 'compare';
+  if (cmp) {
+    const x = Math.round(W * state.split);
+    vctx.save(); vctx.beginPath(); vctx.rect(0, 0, x, H); vctx.clip(); vctx.drawImage(orig, 0, 0); vctx.restore();
+    $('#split').style.left = (state.split * 100) + '%';
+  }
+  for (const id of ['#split', '#tagL', '#tagR']) $(id).style.display = cmp ? 'block' : 'none';
+}
+let raf = 0;
+const schedule = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; rebuildSubject(); render(); }); };
+
+// ---------- Layout / zoom ----------
+function layout() {
+  const wrap = $('#stageWrap'), st = $('#stage');
+  if (!state.W) return;
+  const pad = 16, aw = wrap.clientWidth - pad * 2, ah = wrap.clientHeight - pad * 2;
+  const fit = Math.min(aw / state.W, ah / state.H);
+  const w = state.W * fit * state.zoom, h = state.H * fit * state.zoom;
+  st.style.width = w + 'px'; st.style.height = h + 'px';
+  st.style.margin = `${Math.max(pad, (wrap.clientHeight - h) / 2)}px ${Math.max(pad, (wrap.clientWidth - w) / 2)}px`;
+}
+addEventListener('resize', layout);
+new ResizeObserver(layout).observe($('#stageWrap'));
+$('#zoom').addEventListener('input', e => {
+  const wrap = $('#stageWrap');
+  const cx = (wrap.scrollLeft + wrap.clientWidth / 2) / wrap.scrollWidth, cy = (wrap.scrollTop + wrap.clientHeight / 2) / wrap.scrollHeight;
+  state.zoom = +e.target.value; layout();
+  wrap.scrollLeft = cx * wrap.scrollWidth - wrap.clientWidth / 2; wrap.scrollTop = cy * wrap.scrollHeight - wrap.clientHeight / 2;
+});
+
+// ---------- Brush ----------
+const stage = $('#stage'), cursor = $('#cursor');
+let drawing = false, last = null;
+function toImg(e) {
+  const r = view.getBoundingClientRect();
+  return { x: (e.clientX - r.left) * state.W / r.width, y: (e.clientY - r.top) * state.H / r.height, scale: state.W / r.width, rx: e.clientX - r.left, ry: e.clientY - r.top, rw: r.width };
+}
+function dab(x, y, rad) {
+  const g = mctx.createRadialGradient(x, y, rad * 0.55, x, y, rad);
+  g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+  mctx.fillStyle = g; mctx.beginPath(); mctx.arc(x, y, rad, 0, Math.PI * 2); mctx.fill();
+}
+function stroke(p) {
+  const rad = state.brush / 2 * p.scale;
+  mctx.globalCompositeOperation = state.tool === 'erase' ? 'destination-out' : 'source-over';
+  if (last) {
+    const dx = p.x - last.x, dy = p.y - last.y, d = Math.hypot(dx, dy), step = Math.max(1, rad / 4);
+    for (let t = step; t <= d; t += step) dab(last.x + dx * t / d, last.y + dy * t / d, rad);
+  } else dab(p.x, p.y, rad);
+  mctx.globalCompositeOperation = 'source-over';
+  last = p; schedule();
+}
+function pushUndo() {
+  const c = document.createElement('canvas'); c.width = state.W; c.height = state.H; c.getContext('2d').drawImage(mask, 0, 0);
+  state.undo.push(c); if (state.undo.length > 12) state.undo.shift(); $('#undoBtn').disabled = false;
+}
+function showCursor(e) {
+  if (state.tab !== 'refine' || state.tool === 'pan') { cursor.style.display = 'none'; return; }
+  const p = toImg(e); cursor.style.display = 'block';
+  cursor.style.left = p.rx + 'px'; cursor.style.top = p.ry + 'px';
+  cursor.style.width = cursor.style.height = state.brush + 'px';
+}
+stage.addEventListener('pointerdown', e => {
+  if (state.busy || !state.W) return;
+  if (state.tab === 'compare') { drawing = true; stage.setPointerCapture(e.pointerId); moveSplit(e); return; }
+  if (state.tab !== 'refine' || state.tool === 'pan') return;
+  drawing = true; stage.setPointerCapture(e.pointerId); pushUndo(); last = null; stroke(toImg(e)); showCursor(e);
+});
+stage.addEventListener('pointermove', e => {
+  showCursor(e);
+  if (!drawing) return;
+  if (state.tab === 'compare') return moveSplit(e);
+  for (const ce of (e.getCoalescedEvents?.() || [e])) stroke(toImg(ce));
+});
+const end = () => { drawing = false; last = null; };
+stage.addEventListener('pointerup', end); stage.addEventListener('pointercancel', end);
+stage.addEventListener('pointerleave', () => { cursor.style.display = 'none'; });
+function moveSplit(e) { const r = view.getBoundingClientRect(); state.split = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)); render(); }
+$('#undoBtn').onclick = () => {
+  const c = state.undo.pop(); if (!c) return;
+  mctx.globalCompositeOperation = 'copy'; mctx.drawImage(c, 0, 0); mctx.globalCompositeOperation = 'source-over';
+  $('#undoBtn').disabled = !state.undo.length; schedule();
+};
+$('#brush').oninput = e => { state.brush = +e.target.value; };
+
+// ---------- Tabs & controls ----------
+$('#tabs').onclick = e => {
+  const b = e.target.closest('[data-t]'); if (!b) return;
+  state.tab = b.dataset.t;
+  document.querySelectorAll('#tabs .btn').forEach(x => x.classList.toggle('on', x === b));
+  document.querySelectorAll('.sect').forEach(s => s.classList.toggle('on', s.dataset.s === state.tab));
+  $('#stageWrap').classList.toggle('pan', !(state.tab === 'compare' || (state.tab === 'refine' && state.tool !== 'pan')));
+  if (state.tab !== 'refine') { state.zoom = 1; $('#zoom').value = 1; layout(); }
+  render();
+};
+document.querySelectorAll('[data-tool]').forEach(b => b.onclick = () => {
+  state.tool = b.dataset.tool;
+  document.querySelectorAll('[data-tool]').forEach(x => x.classList.toggle('on', x === b));
+  $('#stageWrap').classList.toggle('pan', state.tool === 'pan');
+});
+function setBgUI(which) {
+  document.querySelectorAll('.sw').forEach(s => s.classList.toggle('on', which === s));
+  $('#blurBtn').classList.toggle('on', state.bg.type === 'blur');
+  $('#bgImgBtn').classList.toggle('on', state.bg.type === 'image');
+  $('#blurRow').style.display = state.bg.type === 'blur' ? 'flex' : 'none';
+}
+$('#swatches').onclick = e => {
+  const s = e.target.closest('.sw'); if (!s) return;
+  state.bg = { ...state.bg, type: s.dataset.c === 'none' ? 'none' : 'color', color: s.dataset.c };
+  setBgUI(s); render();
+};
+$('#customColor').oninput = e => { state.bg = { ...state.bg, type: 'color', color: e.target.value }; setBgUI(null); render(); };
+$('#blurBtn').onclick = () => { state.bg = { ...state.bg, type: 'blur' }; setBgUI(null); render(); };
+$('#blurAmt').oninput = e => { state.bg.blur = +e.target.value; render(); };
+$('#bgImgBtn').onclick = () => $('#bgFile').click();
+$('#bgFile').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  state.bg = { ...state.bg, type: 'image', image: await createImageBitmap(f, { imageOrientation: 'from-image' }) };
+  setBgUI(null); render();
+};
+function setModel(m) {
+  state.model = m; localStorage.setItem('bl-model', m);
+  document.querySelectorAll('[data-q]').forEach(x => x.classList.toggle('on', x.dataset.q === m));
+}
+setModel(state.model);
+document.querySelectorAll('[data-q]').forEach(b => b.onclick = async () => {
+  if (b.dataset.q === state.model) return;
+  setModel(b.dataset.q);
+  if (state.W) await runModel();
+});
+
+// ---------- Export ----------
+function exportCanvas() {
+  const { W, H } = state;
+  let x0 = 0, y0 = 0, x1 = W, y1 = H;
+  if ($('#trim').checked) {
+    const a = mctx.getImageData(0, 0, W, H).data; x0 = W; y0 = H; x1 = 0; y1 = 0;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (a[(y * W + x) * 4 + 3] > 12) {
+      if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+    }
+    if (x1 < x0) { x0 = 0; y0 = 0; x1 = W; y1 = H; } else { x1++; y1++; }
+  }
+  const c = document.createElement('canvas'); c.width = x1 - x0; c.height = y1 - y0;
+  const ctx = c.getContext('2d');
+  ctx.translate(-x0, -y0); drawBackground(ctx, W, H); ctx.drawImage(subj, 0, 0);
+  return c;
+}
+const toBlob = c => new Promise(r => c.toBlob(r, 'image/png'));
+$('#saveBtn').onclick = async () => {
+  if (!state.W) return;
+  const blob = await toBlob(exportCanvas());
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `${state.name}-buanglatar.png`;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  toast('Saved PNG');
+};
+if (navigator.canShare && navigator.canShare({ files: [new File([''], 'x.png', { type: 'image/png' })] })) {
+  $('#shareBtn').style.display = '';
+  $('#shareBtn').onclick = async () => {
+    const blob = await toBlob(exportCanvas());
+    try { await navigator.share({ files: [new File([blob], `${state.name}-buanglatar.png`, { type: 'image/png' })] }); } catch {}
+  };
+}
+
+// ---------- Input ----------
+$('#file').onchange = e => { const f = e.target.files[0]; e.target.value = ''; loadFile(f); };
+const dc = $('#dropcard');
+for (const ev of ['dragenter', 'dragover']) document.addEventListener(ev, e => { e.preventDefault(); dc.classList.add('hover'); });
+for (const ev of ['dragleave', 'drop']) document.addEventListener(ev, e => { e.preventDefault(); dc.classList.remove('hover'); });
+document.addEventListener('drop', e => { const f = e.dataTransfer?.files?.[0]; if (f) loadFile(f); });
+document.addEventListener('paste', e => { const it = [...(e.clipboardData?.items || [])].find(i => i.type.startsWith('image/')); if (it) loadFile(it.getAsFile()); });
+
+// ready: handle a photo picked while loading
+window.__blReady = true;
+$('#status').style.display = 'none';
+if (window.__blPending) { const f = window.__blPending; window.__blPending = null; loadFile(f); }
+// share target / test hook
+window.__bl = { loadFile, state, mask };
+</script>
+</body>
+</html>

@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#20262b">
+<title>Lubang Jalan</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+:root{--ink:#20262b;--mute:#5c666e;--line:#d9dee2;--s1:#ffd23f;--s2:#f47b20;--s3:#c81d25;--ok:#1d7a4c}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;height:100dvh;display:flex;flex-direction:column;font:16px/1.4 system-ui,sans-serif;color:var(--ink);background:#fff}
+button,textarea{font:inherit;color:inherit}button{cursor:pointer;min-height:44px}
+:focus-visible{outline:3px solid #2374e1;outline-offset:2px}
+header{background:var(--ink);color:#fff;padding:calc(8px + env(safe-area-inset-top)) 14px 8px;display:flex;align-items:center;gap:10px}
+h1{font-size:18px;margin:0;flex:1}
+#mode{font-size:13px;padding:3px 9px;border-radius:99px;background:#444e56}
+#mode.live{background:var(--ok)}#mode.bad{background:var(--s3)}
+#bar{display:flex;align-items:center;gap:8px;padding:4px 14px;border-bottom:1px solid var(--line);font-size:14px}
+#count{flex:1}#bar button{background:none;border:0;text-decoration:underline;padding:0 6px}
+main{position:relative;flex:1;min-height:0}#map{position:absolute;inset:0;z-index:0}
+.pin{border-radius:50%;border:2px solid var(--ink);display:grid;place-items:center;font:700 13px system-ui;color:var(--ink)}
+.p1,.row .p1{background:var(--s1)}.p2,.row .p2{background:var(--s2)}.p3,.row .p3{background:var(--s3);color:#fff}.pf{background:var(--ok);color:#fff}
+#fab,#gps{position:absolute;z-index:2;right:14px;border-radius:99px;border:0;box-shadow:0 2px 8px #0005}
+#fab{bottom:calc(28px + env(safe-area-inset-bottom));background:var(--ink);color:#fff;font-weight:700;padding:14px 22px}
+#gps{bottom:calc(92px + env(safe-area-inset-bottom));background:#fff;padding:0 16px}
+#aim{position:absolute;left:50%;top:50%;width:44px;height:44px;margin:-22px;z-index:1;pointer-events:none;border:3px solid var(--s3);border-radius:50%;background:radial-gradient(var(--s3) 4px,#fff6 5px)}
+.sheet{padding:14px 14px calc(14px + env(safe-area-inset-bottom));border-top:1px solid var(--line);max-height:60dvh;overflow:auto}
+.sheet h2{font-size:18px;margin:0 0 2px}.sheet p{margin:0 0 10px;color:var(--mute);font-size:14px;overflow-wrap:anywhere}
+.sheet p.note{color:var(--ink);font-size:16px}
+.row{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}.row button{flex:1;border:1px solid #9aa4ab;background:#fff;border-radius:10px;padding:8px}
+.row .main{background:var(--ink);color:#fff;border-color:var(--ink);font-weight:700}
+.row button[aria-pressed=true]{outline:3px solid var(--ink);font-weight:700}
+.row button:disabled{opacity:.5}
+textarea{width:100%;margin-top:10px;padding:10px;border:1px solid #9aa4ab;border-radius:10px;resize:none}
+#toast{position:absolute;z-index:3;top:12px;left:50%;transform:translateX(-50%);background:var(--ink);color:#fff;padding:9px 16px;border-radius:10px;font-size:14px;width:max-content;max-width:75%}
+</style>
+</head>
+<body>
+<header><h1>Lubang Jalan</h1><span id="mode">Starting</span></header>
+<div id="bar"><span id="count"></span><button id="showFixed" aria-pressed="false">Show fixed</button><button id="csv">Export</button></div>
+<main><div id="map"></div><div id="aim" hidden></div>
+<button id="gps">My location</button><button id="fab">+ Report pothole</button>
+<div id="toast" role="status" hidden></div></main>
+
+<section id="add" class="sheet" hidden>
+  <h2>Move the map to the pothole</h2><p>Stop first, or ask a passenger to do this.</p>
+  <div class="row" id="sev"><button data-s="1" class="p1">1 Small</button><button data-s="2" class="p2">2 Medium</button><button data-s="3" class="p3">3 Dangerous</button></div>
+  <textarea id="note" rows="2" maxlength="200" aria-label="Note" placeholder="Left lane, after the traffic light (optional)"></textarea>
+  <div class="row"><button id="cancel">Cancel</button><button id="save" class="main">Save</button></div>
+</section>
+
+<section id="info" class="sheet" hidden>
+  <h2 id="iTitle"></h2><p id="iMeta"></p><p id="iNote" class="note"></p>
+  <div class="row"><button id="seen">Still there</button><button id="fixed">It's fixed</button></div>
+  <div class="row"><button id="share">Share</button><button id="del">Delete</button><button id="close">Close</button></div>
+</section>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+// ===== SETTINGS: paste your two Supabase values here to share the map =====
+// Leave them empty to keep reports on this phone only.
+// Use the PUBLISHABLE (or "anon") key. NEVER paste the secret/service_role key.
+const SUPABASE_URL = "";
+const SUPABASE_KEY = "";
+// ==========================================================================
+
+const $ = id => document.getElementById(id);
+const SEV = ["", "Small", "Medium", "Dangerous"];
+const shared = !!(SUPABASE_URL && SUPABASE_KEY);
+const items = new Map();   // every pothole, by id
+const mine = new Set();    // ids this phone reported
+let showFixed = false, severity = 2, openId = null, store = null;
+
+// ---------- Map ----------
+const map = L.map("map", {zoomControl: false}).setView([4.9031, 114.9398], 13);
+L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+  maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+}).addTo(map);
+const pins = L.layerGroup().addTo(map);
+new ResizeObserver(() => map.invalidateSize(false)).observe($("map"));
+
+function draw() {
+  pins.clearLayers();
+  let open = 0;
+  for (const p of items.values()) {
+    const done = p.status === "fixed";
+    if (!done) open++;
+    if (done && !showFixed) continue;
+    const size = done ? 24 : 22 + p.severity * 4;
+    L.marker([p.lat, p.lng], {
+      title: done ? "Fixed pothole" : SEV[p.severity] + " pothole",
+      icon: L.divIcon({className: "pin " + (done ? "pf" : "p" + p.severity), html: done ? "✓" : String(p.severity), iconSize: [size, size]})
+    }).on("click", () => showInfo(p.id)).addTo(pins);
+  }
+  $("count").textContent = open + (open === 1 ? " open pothole" : " open potholes");
+  if (openId) items.has(openId) ? showInfo(openId) : closeSheets();
+}
+
+// ---------- Storage: this phone only ----------
+function localStore() {
+  const KEY = "lubang-jalan-v1";
+  const load = () => {
+    items.clear(); mine.clear();
+    let list = [];
+    try { list = JSON.parse(localStorage.getItem(KEY)) || []; } catch {}
+    for (const p of list) { items.set(p.id, p); mine.add(p.id); }
+    draw();
+  };
+  const write = () => {
+    try { localStorage.setItem(KEY, JSON.stringify([...items.values()])); }
+    catch { load(); throw new Error("This browser is blocking saved data"); }
+    draw();
+  };
+  window.addEventListener("storage", load);
+  return {
+    async start() { load(); setMode("This phone only", ""); },
+    async add(d) {
+      const p = {id: Date.now().toString(36) + Math.random().toString(36).slice(2), ...d, status: "open", seen: 1, fixed: 0, created_at: new Date().toISOString()};
+      items.set(p.id, p); mine.add(p.id); write();
+    },
+    async vote(id, kind) { items.set(id, {...items.get(id), status: kind === "fixed" ? "fixed" : "open"}); write(); },
+    async remove(id) { items.delete(id); mine.delete(id); write(); }
+  };
+}
+
+// ---------- Storage: shared and live ----------
+function cloudStore() {
+  let db;
+  const must = ({data, error}) => { if (error) throw new Error(error.message); return data; };
+  const put = p => { items.set(p.id, p); draw(); };
+  async function loadAll() {
+    const all = [];
+    for (let from = 0; ; from += 1000) {
+      const page = must(await db.from("potholes").select("*").order("id").range(from, from + 999));
+      all.push(...page);
+      if (page.length < 1000) break;
+    }
+    items.clear(); all.forEach(p => items.set(p.id, p)); draw();
+  }
+  return {
+    async start() {
+      await new Promise((ok, no) => {
+        const s = document.createElement("script");
+        s.src = "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2";
+        s.onload = ok; s.onerror = () => no(new Error("No connection")); document.head.append(s);
+      });
+      db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+      // Each phone gets an anonymous ID: no email or name is collected.
+      const {session} = must(await db.auth.getSession());
+      if (!session) must(await db.auth.signInAnonymously());
+      must(await db.from("votes").select("pothole_id").eq("is_owner", true)).forEach(v => mine.add(v.pothole_id));
+      await loadAll();
+      db.channel("potholes").on("postgres_changes", {event: "*", schema: "public", table: "potholes"}, e => {
+        if (e.eventType === "DELETE") { items.delete(e.old.id); draw(); } else put(e.new);
+      }).subscribe(s => {
+        if (s === "SUBSCRIBED") { setMode("Live", "live"); loadAll().catch(fail); }
+        else setMode("Reconnecting", "bad");
+      });
+      document.addEventListener("visibilitychange", () => { if (!document.hidden) loadAll().catch(fail); });
+    },
+    async add(d) {
+      const p = must(await db.rpc("report_pothole", {p_lat: d.lat, p_lng: d.lng, p_severity: d.severity, p_note: d.note}));
+      mine.add(p.id); put(p);
+    },
+    async vote(id, kind) { put(must(await db.rpc("vote_pothole", {p_id: id, p_kind: kind}))); },
+    async remove(id) { must(await db.rpc("delete_pothole", {p_id: id})); items.delete(id); draw(); }
+  };
+}
+
+// ---------- Screens ----------
+function setMode(text, cls) { $("mode").textContent = text; $("mode").className = cls; }
+let timer;
+function toast(t) { $("toast").textContent = t; $("toast").hidden = false; clearTimeout(timer); timer = setTimeout(() => $("toast").hidden = true, 4000); }
+function fail(e) { console.error(e); toast(e.message || "Something went wrong"); }
+function closeSheets() { openId = null; $("add").hidden = $("info").hidden = $("aim").hidden = true; $("fab").hidden = false; }
+async function run(btn, job) { btn.disabled = true; try { await job(); } catch (e) { fail(e); } finally { btn.disabled = false; } }
+
+function pickSeverity(n) {
+  severity = n;
+  document.querySelectorAll("#sev button").forEach(b => b.setAttribute("aria-pressed", +b.dataset.s === n));
+}
+function showInfo(id) {
+  const p = items.get(id);
+  if (!$("add").hidden) return;           // don't interrupt a new report
+  openId = id;
+  $("iTitle").textContent = p.status === "fixed" ? "Fixed" : SEV[p.severity] + " pothole";
+  const when = new Date(p.created_at).toLocaleDateString("en-GB", {day: "numeric", month: "short", year: "numeric"});
+  $("iMeta").textContent = "Reported " + when + (shared ? ` · ${p.seen} seen · ${p.fixed} said fixed` : "");
+  $("iNote").textContent = p.note; $("iNote").hidden = !p.note;
+  $("del").hidden = !mine.has(id);
+  $("info").hidden = false; $("fab").hidden = true;
+}
+$("fab").onclick = () => { closeSheets(); pickSeverity(2); $("note").value = ""; $("add").hidden = $("aim").hidden = false; $("fab").hidden = true; if (map.getZoom() < 17) map.setZoom(17); };
+$("sev").onclick = e => { const b = e.target.closest("button"); if (b) pickSeverity(+b.dataset.s); };
+$("cancel").onclick = $("close").onclick = closeSheets;
+$("save").onclick = () => run($("save"), async () => {
+  const c = map.getCenter();
+  if (c.lat < 4 || c.lat > 5.2 || c.lng < 114 || c.lng > 115.5) throw new Error("That spot is outside Brunei");
+  const near = [...items.values()].find(p => p.status === "open" && map.distance(c, [p.lat, p.lng]) < 10);
+  if (near && !confirm("There is already a report within 10 metres. Add another one?")) { closeSheets(); showInfo(near.id); return; }
+  await store.add({lat: +c.lat.toFixed(6), lng: +c.lng.toFixed(6), severity, note: $("note").value.trim()});
+  closeSheets(); toast("Saved");
+});
+$("seen").onclick = () => run($("seen"), async () => { await store.vote(openId, "seen"); toast("Marked as still there"); });
+$("fixed").onclick = () => run($("fixed"), async () => {
+  const id = openId; await store.vote(id, "fixed");
+  if (items.get(id)?.status === "fixed") { if (!showFixed) closeSheets(); toast("Marked as fixed"); }
+  else toast("Thanks. One more person needs to confirm.");
+});
+$("del").onclick = () => { if (confirm("Delete this report?")) run($("del"), async () => { await store.remove(openId); closeSheets(); toast("Deleted"); }); };
+$("share").onclick = async () => {
+  const p = items.get(openId);
+  const text = `${SEV[p.severity]} pothole${p.note ? ": " + p.note : ""}\nhttps://www.google.com/maps?q=${p.lat},${p.lng}`;
+  try { if (navigator.share) await navigator.share({text}); else { await navigator.clipboard.writeText(text); toast("Copied"); } }
+  catch (e) { if (e.name !== "AbortError") toast("Could not share"); }
+};
+$("showFixed").onclick = () => { showFixed = !showFixed; $("showFixed").textContent = showFixed ? "Hide fixed" : "Show fixed"; $("showFixed").setAttribute("aria-pressed", showFixed); closeSheets(); draw(); };
+let me;
+$("gps").onclick = () => {
+  if (!navigator.geolocation) return toast("Location is not available here");
+  toast("Finding you");
+  navigator.geolocation.getCurrentPosition(g => {
+    const at = [g.coords.latitude, g.coords.longitude];
+    map.setView(at, 18); if (me) me.remove();
+    me = L.circle(at, {radius: g.coords.accuracy, color: "#2374e1", weight: 2, fillOpacity: .15, interactive: false}).addTo(map);
+    toast(`Accurate to about ${Math.round(g.coords.accuracy)} m`);
+  }, () => toast("Turn on location for this site, then try again"), {enableHighAccuracy: true, timeout: 15000});
+};
+$("csv").onclick = () => {
+  // A leading quote stops Excel treating a note as a formula.
+  const cell = v => { v = String(v); if (/^[=+\-@\t\r]/.test(v)) v = "'" + v; return '"' + v.replace(/"/g, '""') + '"'; };
+  const rows = [["Latitude", "Longitude", "Severity", "Status", "Note", "Reported", "Map"]];
+  for (const p of items.values()) rows.push([p.lat, p.lng, SEV[p.severity], p.status, p.note, p.created_at, `https://www.google.com/maps?q=${p.lat},${p.lng}`]);
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob(["\ufeff" + rows.map(r => r.map(cell).join(",")).join("\r\n")], {type: "text/csv"}));
+  a.download = "potholes.csv"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
+
+store = shared ? cloudStore() : localStore();
+$("fab").disabled = true;
+store.start().then(() => $("fab").disabled = false).catch(e => { setMode("Not connected", "bad"); fail(e); });
+draw();
+</script>
+</body>
+</html>
